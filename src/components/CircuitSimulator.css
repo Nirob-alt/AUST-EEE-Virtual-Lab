@@ -1,0 +1,44 @@
+
+.simulator {
+  max-width: 650px;
+  margin: 30px auto;
+  padding: 25px;
+  background: #ffffff;
+  border-radius: 12px;
+  box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+  color: #172033;
+}
+
+.simulator h2 {
+  color: #14532d;
+}
+
+.sim-input {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.sim-input input {
+  padding: 12px;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+}
+
+.sim-input button {
+  padding: 12px;
+  background: #15803d;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: bold;
+}
+
+.sim-result {
+  margin-top: 25px;
+  padding: 20px;
+  background: #ecfdf5;
+  border-radius: 8px;
+}
