@@ -9,8 +9,11 @@ function solveCircuit(components, wires, voltage, powerOn) {
 
   const parent = new Map();
 
+  // Find node
   const find = (x) => {
-    if (!parent.has(x)) parent.set(x, x);
+    if (!parent.has(x)) {
+      parent.set(x, x);
+    }
 
     if (parent.get(x) !== x) {
       parent.set(x, find(parent.get(x)));
@@ -19,6 +22,7 @@ function solveCircuit(components, wires, voltage, powerOn) {
     return parent.get(x);
   };
 
+  // Connect two nodes
   const union = (a, b) => {
     const rootA = find(a);
     const rootB = find(b);
@@ -28,7 +32,10 @@ function solveCircuit(components, wires, voltage, powerOn) {
     }
   };
 
+  // Convert point into node key
   const key = (point) => {
+    if (!point) return null;
+
     if (point.type === "terminal") {
       return `terminal-${point.terminal}`;
     }
@@ -36,109 +43,96 @@ function solveCircuit(components, wires, voltage, powerOn) {
     return `hole-${point.row}-${point.col}`;
   };
 
-  // Connect jumper wires
-  wires.forEach(wire => {
-    union(key(wire.start), key(wire.end));
+  // Connect all jumper and internal wires
+  wires.forEach((wire) => {
+    if (wire.start && wire.end) {
+      union(key(wire.start), key(wire.end));
+    }
   });
 
-  // Connect resistor endpoints to circuit nodes
+  // Source nodes
+  const positive = find("terminal-positive");
+  const negative = find("terminal-negative");
+
+  // Resistors
   const resistors = components.filter(
-    item =>
+    (item) =>
       item.type === "resistor" &&
       item.start &&
       item.end
   );
 
-  const positive = find("terminal-positive");
-  const negative = find("terminal-negative");
-
-  const edges = resistors.map(resistor => ({
+  const edges = resistors.map((resistor) => ({
     id: resistor.id,
     a: find(key(resistor.start)),
     b: find(key(resistor.end)),
-    resistance: Number(resistor.value)*1000
+    resistance: Number(resistor.value) * 1000
   }));
-  console.log("Positive Node:", positive);
-console.log("Negative Node:", negative);
-console.log("Resistor Edges:", edges);
-console.log(
-  "Positive Rail:",
-  find("terminal-positive"),
-  find("hole-0-0"),
-  find("hole-0-29")
-);
 
-console.log(
-  "Negative Rail:",
-  find("terminal-negative"),
-  find("hole-9-0"),
-  find("hole-9-29")
-);
-
-console.log(
-  "Resistor Start Node:",
-  edges[0]?.a
-);
-
-console.log(
-  "Resistor End Node:",
-  edges[0]?.b
-);
-
-console.log("Positive Connected:", edges.some(
-  edge => edge.a === positive || edge.b === positive
-));
-
-console.log("Negative Connected:", edges.some(
-  edge => edge.a === negative || edge.b === negative
-));  
-if (edges.some(edge => edge.resistance <= 0)) {
+  // Validate resistor values
+  if (
+    edges.some(
+      (edge) =>
+        !Number.isFinite(edge.resistance) ||
+        edge.resistance <= 0
+    )
+  ) {
     return {
       success: false,
       message: "Invalid resistor value"
     };
   }
 
-  const nodes = [...new Set(
-    edges.flatMap(edge => [edge.a, edge.b])
-  )].filter(node => node !== negative);
+  // Source voltage of fixed nodes
+  const fixedVoltage = (node) => {
+    if (node === positive) return Number(voltage);
+    if (node === negative) return 0;
+    return undefined;
+  };
 
-  console.log("Positive Connected:", edges.some(
-  edge => edge.a === positive || edge.b === positive
-));
+  // Unknown nodes: exclude both power supply terminals
+  const nodes = [
+    ...new Set(edges.flatMap((edge) => [edge.a, edge.b]))
+  ].filter(
+    (node) => node !== positive && node !== negative
+  );
 
-console.log("Negative Connected:", edges.some(
-  edge => edge.a === negative || edge.b === negative
-));
+  const nodeVoltage = new Map();
 
-console.table(
-  edges.map(edge => ({
-    start: edge.a,
-    end: edge.b,
-    resistance: edge.resistance,
-    startIsPositive: edge.a === positive,
-    endIsNegative: edge.b === negative
-  }))
-);
+  // Set power supply voltages
+  nodeVoltage.set(positive, Number(voltage));
+  nodeVoltage.set(negative, 0);
 
-  const n = nodes.length;
+  // No resistor circuit is still valid for rail measurement
+  if (nodes.length === 0) {
+    const getNodeVoltage = (point) => {
+      const node = find(key(point));
+      return nodeVoltage.get(node);
+    };
 
-  if (!n) {
     return {
-      success: false,
-      message: "No complete circuit found"
+      success: true,
+      results: [],
+      nodeVoltage,
+      getNodeVoltage
     };
   }
 
-  const index = new Map(nodes.map((node, i) => [node, i]));
+  // Create matrix
+  const n = nodes.length;
+  const index = new Map(
+    nodes.map((node, i) => [node, i])
+  );
 
   const matrix = Array.from(
     { length: n },
     () => Array(n + 1).fill(0)
   );
 
-  edges.forEach(edge => {
+  // Nodal analysis
+  edges.forEach((edge) => {
     const conductance = 1 / edge.resistance;
+
     const ia = index.get(edge.a);
     const ib = index.get(edge.b);
 
@@ -147,8 +141,9 @@ console.table(
 
       if (ib !== undefined) {
         matrix[ia][ib] -= conductance;
-      } else if (edge.b === positive) {
-        matrix[ia][n] += conductance * voltage;
+      } else {
+        matrix[ia][n] +=
+          conductance * fixedVoltage(edge.b);
       }
     }
 
@@ -157,8 +152,9 @@ console.table(
 
       if (ia !== undefined) {
         matrix[ib][ia] -= conductance;
-      } else if (edge.a === positive) {
-        matrix[ib][n] += conductance * voltage;
+      } else {
+        matrix[ib][n] +=
+          conductance * fixedVoltage(edge.a);
       }
     }
   });
@@ -168,16 +164,19 @@ console.table(
     let pivot = i;
 
     for (let j = i + 1; j < n; j++) {
-      if (Math.abs(matrix[j][i]) > Math.abs(matrix[pivot][i])) {
+      if (
+        Math.abs(matrix[j][i]) >
+        Math.abs(matrix[pivot][i])
+      ) {
         pivot = j;
       }
     }
 
-    [matrix[i], matrix[pivot]] = [matrix[pivot], matrix[i]];
+    [matrix[i], matrix[pivot]] = [
+      matrix[pivot],
+      matrix[i]
+    ];
 
-    console.log("Solver Matrix:", matrix);
-    console.log("Solver Nodes:", nodes);
-    console.log("Solver Edges:", edges);
     if (Math.abs(matrix[i][i]) < 1e-12) {
       return {
         success: false,
@@ -202,19 +201,19 @@ console.table(
     }
   }
 
-  const nodeVoltage = new Map();
-  nodeVoltage.set(negative, 0);
-  nodeVoltage.set(positive, voltage);
-
+  // Store calculated node voltages
   nodes.forEach((node, i) => {
     nodeVoltage.set(node, matrix[i][n]);
   });
-  const getNodeVoltage = (point) => {
-  const node = find(key(point));
-  return nodeVoltage.get(node);
-};
 
-  const results = edges.map(edge => {
+  // Get voltage at any probe point
+  const getNodeVoltage = (point) => {
+    const node = find(key(point));
+    return nodeVoltage.get(node);
+  };
+
+  // Calculate resistor results
+  const results = edges.map((edge) => {
     const va = nodeVoltage.get(edge.a);
     const vb = nodeVoltage.get(edge.b);
 
@@ -227,11 +226,11 @@ console.table(
   });
 
   return {
-  success: true,
-  results,
-  nodeVoltage,
-  getNodeVoltage
-};
+    success: true,
+    results,
+    nodeVoltage,
+    getNodeVoltage
+  };
 }
 
 export default solveCircuit;
