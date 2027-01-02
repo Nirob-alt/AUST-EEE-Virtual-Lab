@@ -7,17 +7,19 @@ function Multimeter() {
   const [mode, setMode] = useState("DCV");
   const [value, setValue] = useState("0.000");
   const [status, setStatus] = useState("Ready");
+
   const [circuit, setCircuit] = useState({
-  components: [],
-  wires: [],
-  voltage: 0,
-  powerOn: false
-});
+    components: [],
+    wires: [],
+    voltage: 0,
+    powerOn: false
+  });
 
   const [activeProbe, setActiveProbe] = useState(null);
   const [redPoint, setRedPoint] = useState(null);
   const [blackPoint, setBlackPoint] = useState(null);
 
+  // Receive breadboard hole selection
   useEffect(() => {
     const handleHole = (event) => {
       const point = event.detail;
@@ -26,83 +28,137 @@ function Multimeter() {
         setRedPoint(point);
         setStatus("Red probe connected");
         setActiveProbe(null);
-      }
-
-      if (activeProbe === "black") {
+      } else if (activeProbe === "black") {
         setBlackPoint(point);
         setStatus("Black probe connected");
         setActiveProbe(null);
       }
     };
 
-    window.addEventListener("breadboard-hole-selected", handleHole);
+    window.addEventListener(
+      "breadboard-hole-selected",
+      handleHole
+    );
 
     return () => {
-      window.removeEventListener("breadboard-hole-selected", handleHole);
+      window.removeEventListener(
+        "breadboard-hole-selected",
+        handleHole
+      );
     };
   }, [activeProbe]);
 
-  
-  const measure = () => {
-  if (!redPoint || !blackPoint) {
-    setStatus("Connect both probes first");
-    return;
-  }
-
-  if (mode !== "DCV") {
-    setStatus("Only DC Voltage is available now");
-    setValue("----");
-    return;
-  }
-
-  if (!measurement.success) {
-    setStatus(measurement.message || "Circuit error");
-    setValue("----");
-    return;
-  }
-
-  const redVoltage = measurement.getNodeVoltage(redPoint);
-  const blackVoltage = measurement.getNodeVoltage(blackPoint);
-
-  if (redVoltage === undefined || blackVoltage === undefined) {
-    setStatus("Probe point is not connected to the circuit");
-    setValue("----");
-    return;
-  }
-
-  const result = redVoltage - blackVoltage;
-
-  setValue(result.toFixed(3) + " V");
-  setStatus("Measurement successful");
-};
-
+  // Receive circuit updates
   useEffect(() => {
-  const updateCircuit = (event) => {
-    setCircuit(event.detail);
+    const updateCircuit = (event) => {
+      setCircuit(event.detail);
+    };
+
+    window.addEventListener(
+      "circuit-updated",
+      updateCircuit
+    );
+
+    return () => {
+      window.removeEventListener(
+        "circuit-updated",
+        updateCircuit
+      );
+    };
+  }, []);
+
+  // Ammeter connection for DCA
+  const ammeterConnection =
+    mode === "DCA" && redPoint && blackPoint
+      ? {
+          start: redPoint,
+          end: blackPoint
+        }
+      : null;
+
+  // Solve circuit
+  const measurement = solveCircuit(
+    circuit.components,
+    circuit.wires,
+    circuit.voltage,
+    circuit.powerOn,
+    ammeterConnection
+  );
+
+  // Measurement function
+  const measure = () => {
+    if (!redPoint || !blackPoint) {
+      setStatus("Connect both probes first");
+      setValue("----");
+      return;
+    }
+
+    if (!measurement.success) {
+      setStatus(
+        measurement.message || "Circuit error"
+      );
+      setValue("----");
+      return;
+    }
+
+    // DC Voltage
+    if (mode === "DCV") {
+      const redVoltage =
+        measurement.getNodeVoltage(redPoint);
+
+      const blackVoltage =
+        measurement.getNodeVoltage(blackPoint);
+
+      if (
+        redVoltage === undefined ||
+        blackVoltage === undefined
+      ) {
+        setStatus(
+          "Probe point is not connected to the circuit"
+        );
+        setValue("----");
+        return;
+      }
+
+      const result = redVoltage - blackVoltage;
+
+      setValue(result.toFixed(3) + " V");
+      setStatus("Measurement successful");
+      return;
+    }
+
+    // DC Current
+    if (mode === "DCA") {
+      if (measurement.ammeterCurrent === undefined) {
+        setStatus("Current measurement unavailable");
+        setValue("----");
+        return;
+      }
+
+      const current = measurement.ammeterCurrent;
+
+      // Display in mA when current is below 1 A
+      if (Math.abs(current) < 1) {
+        setValue((current * 1000).toFixed(3) + " mA");
+      } else {
+        setValue(current.toFixed(3) + " A");
+      }
+
+      setStatus("Current measurement successful");
+      return;
+    }
+
+    // Other modes not implemented yet
+    setStatus("This measurement mode is not available yet");
+    setValue("----");
   };
 
-  window.addEventListener("circuit-updated", updateCircuit);
-
-  return () => {
-    window.removeEventListener("circuit-updated", updateCircuit);
-  };
-}, []);
-
-console.log("Received Circuit Data:", circuit);
-const measurement = solveCircuit(
-  circuit.components,
-  circuit.wires,
-  circuit.voltage,
-  circuit.powerOn
-);
-
-
-console.log("Solver Result:", measurement);
   return (
     <section className="multimeter">
       <h2>Digital Multimeter</h2>
 
       <div className="meter-body">
+
         <div className="meter-screen">
           <small>{mode}</small>
           <h1>{value}</h1>
@@ -110,35 +166,94 @@ console.log("Solver Result:", measurement);
         </div>
 
         <div className="meter-controls">
+
           <label>Select Measurement</label>
 
-          <select value={mode} onChange={e => setMode(e.target.value)}>
-            <option value="DCV">DC Voltage (V)</option>
-            <option value="DCA">DC Current (A)</option>
-            <option value="OHM">Resistance (Ω)</option>
-            <option value="CONT">Continuity</option>
-            <option value="ACV">AC Voltage (V)</option>
+          <select
+            value={mode}
+            onChange={(e) => {
+              setMode(e.target.value);
+              setValue("0.000");
+              setStatus("Ready");
+            }}
+          >
+            <option value="DCV">
+              DC Voltage (V)
+            </option>
+
+            <option value="DCA">
+              DC Current (A)
+            </option>
+
+            <option value="OHM">
+              Resistance (Ω)
+            </option>
+
+            <option value="CONT">
+              Continuity
+            </option>
+
+            <option value="ACV">
+              AC Voltage (V)
+            </option>
           </select>
 
-          <button onClick={measure}>Measure</button>
+          <button onClick={measure}>
+            Measure
+          </button>
 
-          <button onClick={() => setActiveProbe("red")}>
+          <button
+            onClick={() => {
+              setActiveProbe("red");
+              setStatus("Select a hole for Red Probe");
+            }}
+          >
             Connect Red Probe
           </button>
 
-          <button onClick={() => setActiveProbe("black")}>
+          <button
+            onClick={() => {
+              setActiveProbe("black");
+              setStatus("Select a hole for Black Probe");
+            }}
+          >
             Connect Black Probe
           </button>
 
-          <p>Red: {redPoint ? `Row ${redPoint.row + 1}, Hole ${redPoint.col + 1}` : "Not connected"}</p>
+          <p>
+            Red:{" "}
+            {redPoint
+              ? `Row ${redPoint.row + 1}, Hole ${redPoint.col + 1}`
+              : "Not connected"}
+          </p>
 
-          <p>Black: {blackPoint ? `Row ${blackPoint.row + 1}, Hole ${blackPoint.col + 1}` : "Not connected"}</p>
+          <p>
+            Black:{" "}
+            {blackPoint
+              ? `Row ${blackPoint.row + 1}, Hole ${blackPoint.col + 1}`
+              : "Not connected"}
+          </p>
+
+          {mode === "DCA" && (
+            <p>
+              <strong>DCA:</strong> Disconnect one circuit
+              connection first, then connect the probes
+              across the two open ends.
+            </p>
+          )}
+
         </div>
 
         <div className="meter-probes">
-          <div className="probe red-probe">RED PROBE (+)</div>
-          <div className="probe black-probe">BLACK PROBE (-)</div>
+          <div className="probe red-probe">
+            RED PROBE (+)
+          </div>
+
+          <div className="probe black-probe">
+            BLACK PROBE (-)
+          </div>
         </div>
+
       </div>
     </section>
   );

@@ -1,11 +1,19 @@
 
-function solveCircuit(components, wires, voltage, powerOn) {
+function solveCircuit(
+  components,
+  wires,
+  voltage,
+  powerOn,
+  ammeterConnection = null
+) {
   if (!powerOn) {
     return {
       success: false,
       message: "Power supply is OFF"
     };
   }
+
+  const AMMETER_RESISTANCE = 0.01;
 
   const parent = new Map();
 
@@ -54,7 +62,7 @@ function solveCircuit(components, wires, voltage, powerOn) {
   const positive = find("terminal-positive");
   const negative = find("terminal-negative");
 
-  // Resistors
+  // Resistor components
   const resistors = components.filter(
     (item) =>
       item.type === "resistor" &&
@@ -62,8 +70,10 @@ function solveCircuit(components, wires, voltage, powerOn) {
       item.end
   );
 
+  // Create resistor edges
   const edges = resistors.map((resistor) => ({
     id: resistor.id,
+    type: "resistor",
     a: find(key(resistor.start)),
     b: find(key(resistor.end)),
     resistance: Number(resistor.value) * 1000
@@ -83,18 +93,71 @@ function solveCircuit(components, wires, voltage, powerOn) {
     };
   }
 
+  // Add virtual ammeter branch
+  let ammeterEdge = null;
+
+  if (ammeterConnection) {
+    const { start, end } = ammeterConnection;
+
+    if (!start || !end) {
+      return {
+        success: false,
+        message: "Connect both ammeter probes first"
+      };
+    }
+
+    const meterStart = find(key(start));
+    const meterEnd = find(key(end));
+
+    // Both probes on the same electrical node
+    if (meterStart === meterEnd) {
+      return {
+        success: false,
+        message:
+          "Ammeter probes are on the same electrical node. Break the circuit first."
+      };
+    }
+
+    // Prevent direct connection across power supply
+    if (
+      (meterStart === positive && meterEnd === negative) ||
+      (meterStart === negative && meterEnd === positive)
+    ) {
+      return {
+        success: false,
+        message:
+          "Ammeter must be connected in series with a load, not directly across the supply."
+      };
+    }
+
+    ammeterEdge = {
+      id: "__ammeter__",
+      type: "ammeter",
+      a: meterStart,
+      b: meterEnd,
+      resistance: AMMETER_RESISTANCE
+    };
+
+    edges.push(ammeterEdge);
+  }
+
   // Source voltage of fixed nodes
   const fixedVoltage = (node) => {
     if (node === positive) return Number(voltage);
     if (node === negative) return 0;
+
     return undefined;
   };
 
-  // Unknown nodes: exclude both power supply terminals
+  // Unknown nodes
   const nodes = [
-    ...new Set(edges.flatMap((edge) => [edge.a, edge.b]))
+    ...new Set(
+      edges.flatMap((edge) => [edge.a, edge.b])
+    )
   ].filter(
-    (node) => node !== positive && node !== negative
+    (node) =>
+      node !== positive &&
+      node !== negative
   );
 
   const nodeVoltage = new Map();
@@ -103,16 +166,35 @@ function solveCircuit(components, wires, voltage, powerOn) {
   nodeVoltage.set(positive, Number(voltage));
   nodeVoltage.set(negative, 0);
 
-  // No resistor circuit is still valid for rail measurement
+  // No unknown nodes
   if (nodes.length === 0) {
     const getNodeVoltage = (point) => {
-      const node = find(key(point));
-      return nodeVoltage.get(node);
+      if (!point) return undefined;
+
+      return nodeVoltage.get(find(key(point)));
     };
+
+    const results = edges.map((edge) => {
+      const va = nodeVoltage.get(edge.a);
+      const vb = nodeVoltage.get(edge.b);
+
+      return {
+        id: edge.id,
+        type: edge.type,
+        voltage: va - vb,
+        current: (va - vb) / edge.resistance,
+        resistance: edge.resistance
+      };
+    });
 
     return {
       success: true,
-      results: [],
+      results,
+      ammeterCurrent: ammeterEdge
+        ? results.find(
+            (item) => item.id === "__ammeter__"
+          )?.current
+        : undefined,
       nodeVoltage,
       getNodeVoltage
     };
@@ -120,6 +202,7 @@ function solveCircuit(components, wires, voltage, powerOn) {
 
   // Create matrix
   const n = nodes.length;
+
   const index = new Map(
     nodes.map((node, i) => [node, i])
   );
@@ -196,7 +279,8 @@ function solveCircuit(components, wires, voltage, powerOn) {
       const factor = matrix[j][i];
 
       for (let k = i; k <= n; k++) {
-        matrix[j][k] -= factor * matrix[i][k];
+        matrix[j][k] -=
+          factor * matrix[i][k];
       }
     }
   }
@@ -208,26 +292,40 @@ function solveCircuit(components, wires, voltage, powerOn) {
 
   // Get voltage at any probe point
   const getNodeVoltage = (point) => {
+    if (!point) return undefined;
+
     const node = find(key(point));
+
     return nodeVoltage.get(node);
   };
 
-  // Calculate resistor results
+  // Calculate resistor and ammeter results
   const results = edges.map((edge) => {
     const va = nodeVoltage.get(edge.a);
     const vb = nodeVoltage.get(edge.b);
 
     return {
       id: edge.id,
+      type: edge.type,
       voltage: va - vb,
       current: (va - vb) / edge.resistance,
       resistance: edge.resistance
     };
   });
 
+  // Ammeter current
+  const ammeterResult = results.find(
+    (item) => item.id === "__ammeter__"
+  );
+
   return {
     success: true,
     results,
+
+    ammeterCurrent: ammeterResult
+      ? ammeterResult.current
+      : undefined,
+
     nodeVoltage,
     getNodeVoltage
   };
