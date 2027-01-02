@@ -2,13 +2,6 @@
 import React, { useState, useEffect } from "react";
 import "./Breadboard.css";
 
-// Breadboard layout
-// Row 0       = Positive power rail
-// Rows 1-5    = A-E
-// Row 6       = Center gap
-// Rows 7-11   = F-J
-// Row 12      = Negative power rail
-
 const ROWS = 13;
 const COLS = 30;
 
@@ -47,7 +40,15 @@ function Breadboard() {
   const [voltage, setVoltage] = useState(12);
   const [powerOn, setPowerOn] = useState(false);
 
-  // Get the electrical group of a hole
+  const selectedComponent = components.find(
+    item => item.id === selected
+  );
+
+  const selectedPotentiometer =
+    selectedComponent?.type === "potentiometer"
+      ? selectedComponent
+      : null;
+
   const getElectricalGroup = (row, col) => {
     if (row === 0) return "positive-rail";
     if (row === 12) return "negative-rail";
@@ -63,11 +64,9 @@ function Breadboard() {
     return null;
   };
 
-  // Real breadboard internal connections
   const getBreadboardConnections = () => {
     const connections = [];
 
-    // A-E: five holes vertically connected in each column
     for (let col = 0; col < COLS; col++) {
       for (let row = 1; row < 5; row++) {
         connections.push({
@@ -78,10 +77,7 @@ function Breadboard() {
           internal: true
         });
       }
-    }
 
-    // F-J: five holes vertically connected in each column
-    for (let col = 0; col < COLS; col++) {
       for (let row = 7; row < 11; row++) {
         connections.push({
           id: `lower-${col}-${row}`,
@@ -91,58 +87,38 @@ function Breadboard() {
           internal: true
         });
       }
+
+      if (col < COLS - 1) {
+        connections.push({
+          id: `positive-rail-${col}`,
+          start: { type: "hole", row: 0, col },
+          end: { type: "hole", row: 0, col: col + 1 },
+          color: "red",
+          internal: true
+        });
+
+        connections.push({
+          id: `negative-rail-${col}`,
+          start: { type: "hole", row: 12, col },
+          end: { type: "hole", row: 12, col: col + 1 },
+          color: "black",
+          internal: true
+        });
+      }
     }
 
-    // Positive power rail
-    for (let col = 0; col < COLS - 1; col++) {
-      connections.push({
-        id: `positive-rail-${col}`,
-        start: { type: "hole", row: 0, col },
-        end: { type: "hole", row: 0, col: col + 1 },
-        color: "red",
-        internal: true
-      });
-    }
-
-    // Negative power rail
-    for (let col = 0; col < COLS - 1; col++) {
-      connections.push({
-        id: `negative-rail-${col}`,
-        start: { type: "hole", row: 12, col },
-        end: { type: "hole", row: 12, col: col + 1 },
-        color: "black",
-        internal: true
-      });
-    }
-
-    // Positive terminal to positive rail
     connections.push({
       id: "positive-terminal-connection",
-      start: {
-        type: "terminal",
-        terminal: "positive"
-      },
-      end: {
-        type: "hole",
-        row: 0,
-        col: 0
-      },
+      start: { type: "terminal", terminal: "positive" },
+      end: { type: "hole", row: 0, col: 0 },
       color: "red",
       internal: true
     });
 
-    // Negative terminal to negative rail
     connections.push({
       id: "negative-terminal-connection",
-      start: {
-        type: "terminal",
-        terminal: "negative"
-      },
-      end: {
-        type: "hole",
-        row: 12,
-        col: 0
-      },
+      start: { type: "terminal", terminal: "negative" },
+      end: { type: "hole", row: 12, col: 0 },
       color: "black",
       internal: true
     });
@@ -150,15 +126,12 @@ function Breadboard() {
     return connections;
   };
 
-  // Send circuit information to circuit solver
   useEffect(() => {
-    const internalWires = getBreadboardConnections();
-
     window.dispatchEvent(
       new CustomEvent("circuit-updated", {
         detail: {
           components,
-          wires: [...wires, ...internalWires],
+          wires: [...wires, ...getBreadboardConnections()],
           voltage,
           powerOn
         }
@@ -186,14 +159,33 @@ function Breadboard() {
     setWireStart(null);
   };
 
-  // Start wire mode
+  // Add potentiometer
+  const addPotentiometer = () => {
+    const id = Date.now();
+
+    setComponents(prev => [
+      ...prev,
+      {
+        id,
+        type: "potentiometer",
+        totalResistance: 10,
+        position: 50,
+        pins: []
+      }
+    ]);
+
+    setSelected(id);
+    setMode("component");
+    setWireStart(null);
+  };
+
+  // Add wire mode
   const addWire = () => {
     setMode("wire");
     setWireStart(null);
     setSelected(null);
   };
 
-  // Connect two endpoints
   const handleEndpoint = (point) => {
     if (mode !== "wire") return;
 
@@ -205,9 +197,7 @@ function Breadboard() {
     const a = getPosition(wireStart);
     const b = getPosition(point);
 
-    if (a.x === b.x && a.y === b.y) {
-      return;
-    }
+    if (a.x === b.x && a.y === b.y) return;
 
     setWires(prev => [
       ...prev,
@@ -223,7 +213,7 @@ function Breadboard() {
     setMode("component");
   };
 
-  // Handle breadboard hole click
+  // Handle hole click
   const handleHoleClick = (row, col) => {
     const hole = {
       type: "hole",
@@ -231,61 +221,87 @@ function Breadboard() {
       col
     };
 
-    // Notify multimeter
     window.dispatchEvent(
       new CustomEvent("breadboard-hole-selected", {
         detail: { row, col }
       })
     );
 
-    // Wire connection mode
     if (mode === "wire") {
       handleEndpoint(hole);
       return;
     }
 
-    // Resistor placement mode
-    if (!selected) return;
-
+    if (!selectedComponent) return;
     if (row === 6) return;
 
-    setComponents(prev =>
-      prev.map(item => {
-        if (item.id !== selected) return item;
+    const newGroup = getElectricalGroup(row, col);
 
-        if (!item.start) {
-          return {
-            ...item,
-            start: hole
-          };
-        }
+    if (selectedComponent.type === "resistor") {
+      setComponents(prev =>
+        prev.map(item => {
+          if (item.id !== selected) return item;
 
-        if (!item.end) {
-          const firstGroup = getElectricalGroup(
-            item.start.row,
-            item.start.col
+          if (!item.start) {
+            return { ...item, start: hole };
+          }
+
+          if (!item.end) {
+            const firstGroup = getElectricalGroup(
+              item.start.row,
+              item.start.col
+            );
+
+            if (firstGroup === newGroup) {
+              alert("Choose a different electrical group!");
+              return item;
+            }
+
+            return { ...item, end: hole };
+          }
+
+          return item;
+        })
+      );
+
+      return;
+    }
+
+    if (selectedComponent.type === "potentiometer") {
+      setComponents(prev =>
+        prev.map(item => {
+          if (item.id !== selected) return item;
+
+          if (item.pins.length >= 3) return item;
+
+          const existingGroups = item.pins.map(pin =>
+            getElectricalGroup(pin.row, pin.col)
           );
 
-          const secondGroup = getElectricalGroup(
-            row,
-            col
-          );
-
-          if (firstGroup === secondGroup) {
+          if (existingGroups.includes(newGroup)) {
             alert(
-              "Choose a hole from a different electrical connection!"
+              "Potentiometer pins must use three different electrical groups!"
             );
             return item;
           }
 
           return {
             ...item,
-            end: hole
+            pins: [...item.pins, hole]
           };
-        }
+        })
+      );
+    }
+  };
 
-        return item;
-      })
+  // Change potentiometer position
+  const updatePotentiometer = (value) => {
+    setComponents(prev =>
+      prev.map(item =>
+        item.id === selected && item.type === "potentiometer"
+          ? { ...item, position: Number(value) }
+          : item
+      )
     );
   };
 
@@ -304,14 +320,12 @@ function Breadboard() {
     setSelected(null);
   };
 
-  // Cancel current action
   const cancelAction = () => {
     setMode("component");
     setWireStart(null);
     setSelected(null);
   };
 
-  // Render one breadboard hole
   const renderHole = (row, col) => {
     const pos = getPosition({
       type: "hole",
@@ -357,7 +371,6 @@ function Breadboard() {
       {/* DC Power Supply */}
 
       <div className="power-supply">
-
         <div className="power-header">
           <h3>DC Power Supply</h3>
 
@@ -367,7 +380,6 @@ function Breadboard() {
         </div>
 
         <div className="power-controls">
-
           <label>
             Output Voltage (V)
 
@@ -379,10 +391,7 @@ function Breadboard() {
               value={voltage}
               onChange={e =>
                 setVoltage(
-                  Math.min(
-                    30,
-                    Math.max(0, Number(e.target.value))
-                  )
+                  Math.min(30, Math.max(0, Number(e.target.value)))
                 )
               }
             />
@@ -394,11 +403,9 @@ function Breadboard() {
           >
             {powerOn ? "Turn OFF" : "Turn ON"}
           </button>
-
         </div>
 
         <div className="terminal-list">
-
           <button
             className="terminal positive"
             onClick={() =>
@@ -422,7 +429,6 @@ function Breadboard() {
           >
             − BLACK TERMINAL
           </button>
-
         </div>
 
         <p className="power-note">
@@ -430,10 +436,9 @@ function Breadboard() {
             ? "Select the first and second connection points."
             : "Select Add Wire to connect the power supply."}
         </p>
-
       </div>
 
-      {/* Breadboard Toolbar */}
+      {/* Toolbar */}
 
       <div className="breadboard-toolbar">
 
@@ -462,6 +467,10 @@ function Breadboard() {
           + Add Resistor
         </button>
 
+        <button onClick={addPotentiometer}>
+          + Add Potentiometer
+        </button>
+
         <button onClick={addWire}>
           + Add Wire
         </button>
@@ -486,8 +495,46 @@ function Breadboard() {
         <button onClick={cancelAction}>
           Cancel
         </button>
-
       </div>
+
+      {/* Potentiometer controls */}
+
+      {selectedPotentiometer && (
+        <div className="potentiometer-controls">
+          <h3>Potentiometer Settings</h3>
+
+          <p>
+            Total Resistance: {selectedPotentiometer.totalResistance} kΩ
+          </p>
+
+          <label>
+            Wiper Position: {selectedPotentiometer.position}%
+
+            <input
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value={selectedPotentiometer.position}
+              onChange={e =>
+                updatePotentiometer(e.target.value)
+              }
+            />
+          </label>
+
+          <p>
+            Pin 1 → Pin 2:{" "}
+            {(selectedPotentiometer.totalResistance *
+              selectedPotentiometer.position / 100).toFixed(2)} kΩ
+          </p>
+
+          <p>
+            Pin 2 → Pin 3:{" "}
+            {(selectedPotentiometer.totalResistance *
+              (100 - selectedPotentiometer.position) / 100).toFixed(2)} kΩ
+          </p>
+        </div>
+      )}
 
       {/* Status */}
 
@@ -496,36 +543,27 @@ function Breadboard() {
           ? wireStart
             ? "Now select the second connection point."
             : "Select the first connection point."
-          : selected
-            ? "Select two holes for resistor legs."
-            : "Select a component or add a new one."}
+          : selectedPotentiometer
+            ? `Select ${3 - selectedPotentiometer.pins.length} more holes for Potentiometer pins.`
+            : selectedComponent?.type === "resistor"
+              ? "Select two different holes for resistor legs."
+              : "Select a component or add a new one."}
       </p>
 
-      {/* Realistic Breadboard */}
+      {/* Breadboard */}
 
-      <div
-        className="breadboard-scroll"
-        style={{
-          width: "100%",
-          overflowX: "auto",
-          padding: "15px 0"
-        }}
-      >
-
+      <div className="breadboard-scroll">
         <svg
-  className="breadboard"
-  viewBox="0 0 960 500"
-  style={{
-    display: "block",
-    width: "1100px",
-    minWidth: "1100px",
-    maxWidth: "none",
-    height: "auto"
-  }}
->
-
-          {/* Main board */}
-
+          className="breadboard"
+          viewBox="0 0 960 500"
+          style={{
+            display: "block",
+            width: "1100px",
+            minWidth: "1100px",
+            maxWidth: "none",
+            height: "auto"
+          }}
+        >
           <rect
             x="30"
             y="35"
@@ -536,8 +574,6 @@ function Breadboard() {
             stroke="#c4bfb2"
             strokeWidth="3"
           />
-
-          {/* Board inner surface */}
 
           <rect
             x="45"
@@ -570,13 +606,7 @@ function Breadboard() {
             strokeDasharray="5 4"
           />
 
-          <text
-            x="58"
-            y="85"
-            fontSize="18"
-            fontWeight="bold"
-            fill="#dc2626"
-          >
+          <text x="58" y="85" fontSize="18" fontWeight="bold" fill="#dc2626">
             +
           </text>
 
@@ -601,13 +631,7 @@ function Breadboard() {
             strokeDasharray="5 4"
           />
 
-          <text
-            x="58"
-            y="414"
-            fontSize="18"
-            fontWeight="bold"
-            fill="#222"
-          >
+          <text x="58" y="414" fontSize="18" fontWeight="bold" fill="#222">
             −
           </text>
 
@@ -637,7 +661,7 @@ function Breadboard() {
             </g>
           ))}
 
-          {/* A-E and F-J labels */}
+          {/* Row labels */}
 
           {["A", "B", "C", "D", "E"].map((letter, i) => (
             <text
@@ -688,7 +712,7 @@ function Breadboard() {
             CENTER GAP
           </text>
 
-          {/* Power rail holes */}
+          {/* Holes */}
 
           {Array.from({ length: COLS }).map((_, col) => (
             <React.Fragment key={`rails-${col}`}>
@@ -697,10 +721,8 @@ function Breadboard() {
             </React.Fragment>
           ))}
 
-          {/* Terminal strip holes */}
-
           {Array.from({ length: 5 }).map((_, i) => (
-            <React.Fragment key={`terminal-holes-${i}`}>
+            <React.Fragment key={`holes-${i}`}>
               {Array.from({ length: COLS }).map((_, col) => (
                 <React.Fragment key={`${i}-${col}`}>
                   {renderHole(i + 1, col)}
@@ -719,13 +741,13 @@ function Breadboard() {
             fill="#dc2626"
             stroke="white"
             strokeWidth="3"
-            style={{ cursor: "pointer" }}
             onClick={() =>
               handleEndpoint({
                 type: "terminal",
                 terminal: "positive"
               })
             }
+            style={{ cursor: "pointer" }}
           />
 
           <circle
@@ -735,19 +757,23 @@ function Breadboard() {
             fill="#111827"
             stroke="white"
             strokeWidth="3"
-            style={{ cursor: "pointer" }}
             onClick={() =>
               handleEndpoint({
                 type: "terminal",
                 terminal: "negative"
               })
             }
+            style={{ cursor: "pointer" }}
           />
 
           {/* Resistors */}
 
           {components.map(item => {
-            if (!item.start || !item.end) return null;
+            if (
+              item.type !== "resistor" ||
+              !item.start ||
+              !item.end
+            ) return null;
 
             const a = getPosition(item.start);
             const b = getPosition(item.end);
@@ -763,11 +789,7 @@ function Breadboard() {
                   y1={a.y}
                   x2={b.x}
                   y2={b.y}
-                  stroke={
-                    selected === item.id
-                      ? "#eab308"
-                      : "#b45309"
-                  }
+                  stroke={selected === item.id ? "#eab308" : "#b45309"}
                   strokeWidth="9"
                   strokeLinecap="round"
                 />
@@ -782,6 +804,131 @@ function Breadboard() {
                 >
                   {Number(item.value).toFixed(1)} kΩ
                 </text>
+              </g>
+            );
+          })}
+
+          {/* Potentiometers */}
+
+          {components.map(item => {
+            if (
+              item.type !== "potentiometer" ||
+              item.pins.length !== 3
+            ) return null;
+
+            const p1 = getPosition(item.pins[0]);
+            const p2 = getPosition(item.pins[1]);
+            const p3 = getPosition(item.pins[2]);
+
+            const centerX = (p1.x + p2.x + p3.x) / 3;
+            const centerY = (p1.y + p2.y + p3.y) / 3;
+
+            return (
+              <g
+                key={item.id}
+                onClick={() => setSelected(item.id)}
+                style={{ cursor: "pointer" }}
+              >
+                <line
+                  x1={p1.x}
+                  y1={p1.y}
+                  x2={centerX}
+                  y2={centerY}
+                  stroke="#64748b"
+                  strokeWidth="5"
+                />
+
+                <line
+                  x1={p2.x}
+                  y1={p2.y}
+                  x2={centerX}
+                  y2={centerY}
+                  stroke="#64748b"
+                  strokeWidth="5"
+                />
+
+                <line
+                  x1={p3.x}
+                  y1={p3.y}
+                  x2={centerX}
+                  y2={centerY}
+                  stroke="#64748b"
+                  strokeWidth="5"
+                />
+
+                <circle
+                  cx={centerX}
+                  cy={centerY}
+                  r="18"
+                  fill="#2563eb"
+                  stroke={selected === item.id ? "#eab308" : "#1e3a8a"}
+                  strokeWidth="4"
+                />
+
+                <text
+                  x={centerX}
+                  y={centerY + 4}
+                  fill="white"
+                  fontSize="10"
+                  fontWeight="bold"
+                  textAnchor="middle"
+                >
+                  POT
+                </text>
+
+                
+{[p1, p2, p3].map((pin, index) => {
+  const selectedPin = item.pins[index];
+
+  return (
+    <g
+      key={index}
+      style={{ cursor: "crosshair" }}
+      onClick={(e) => {
+        e.stopPropagation();
+
+        window.dispatchEvent(
+          new CustomEvent("breadboard-hole-selected", {
+            detail: {
+              row: selectedPin.row,
+              col: selectedPin.col
+            }
+          })
+        );
+      }}
+    >
+      <circle
+        cx={pin.x}
+        cy={pin.y}
+        r="13"
+        fill="transparent"
+      />
+
+      <circle
+        cx={pin.x}
+        cy={pin.y}
+        r="8"
+        fill={index === 1 ? "#16a34a" : "#2563eb"}
+        stroke="white"
+        strokeWidth="2"
+        pointerEvents="none"
+      />
+
+      <text
+        x={pin.x}
+        y={pin.y - 13}
+        fill="#111"
+        fontSize="11"
+        textAnchor="middle"
+        fontWeight="bold"
+        pointerEvents="none"
+      >
+        {index + 1}
+      </text>
+    </g>
+  );
+})}
+
               </g>
             );
           })}
@@ -811,91 +958,24 @@ function Breadboard() {
             );
           })}
 
-          {/* Resistor leg click targets - must remain last */}
-
-          {components.map(item => {
-            if (!item.start || !item.end) return null;
-
-            return (
-              <g key={`click-${item.id}`}>
-                <circle
-                  cx={getPosition(item.start).x}
-                  cy={getPosition(item.start).y}
-                  r="12"
-                  fill="transparent"
-                  style={{
-                    cursor: "crosshair",
-                    pointerEvents: "all"
-                  }}
-                  onClick={e => {
-                    e.stopPropagation();
-                    handleHoleClick(
-                      item.start.row,
-                      item.start.col
-                    );
-                  }}
-                />
-
-                <circle
-                  cx={getPosition(item.end).x}
-                  cy={getPosition(item.end).y}
-                  r="12"
-                  fill="transparent"
-                  style={{
-                    cursor: "crosshair",
-                    pointerEvents: "all"
-                  }}
-                  onClick={e => {
-                    e.stopPropagation();
-                    handleHoleClick(
-                      item.end.row,
-                      item.end.col
-                    );
-                  }}
-                />
-              </g>
-            );
-          })}
-
         </svg>
       </div>
 
       {/* Instructions */}
 
       <div className="breadboard-instructions">
-
         <h3>How to use the Breadboard</h3>
 
         <ol>
-          <li>
-            Rows A-E are connected vertically in each numbered column.
-          </li>
-
-          <li>
-            Rows F-J are connected vertically in each numbered column.
-          </li>
-
-          <li>
-            The upper and lower groups are separated by the center gap.
-          </li>
-
-          <li>
-            The red rail is positive and the black rail is negative.
-          </li>
-
-          <li>
-            Add a resistor and select two different electrical groups.
-          </li>
-
-          <li>
-            Select Add Wire, then select two connection points.
-          </li>
-
-          <li>
-            Turn ON the power supply to energize the circuit.
-          </li>
+          <li>Rows A-E are connected vertically in each column.</li>
+          <li>Rows F-J are connected vertically in each column.</li>
+          <li>The upper and lower groups are separated by the center gap.</li>
+          <li>The red rail is positive and the black rail is negative.</li>
+          <li>Add a resistor and select two different electrical groups.</li>
+          <li>Add a potentiometer and select three different electrical groups.</li>
+          <li>Select Add Wire, then select two connection points.</li>
+          <li>Turn ON the power supply to energize the circuit.</li>
         </ol>
-
       </div>
 
     </section>

@@ -187,3 +187,38 @@
     padding: 10px;
   }
 }
+
+
+/* Potentiometer Controls */
+
+.potentiometer-controls {
+  margin: 20px 0;
+  padding: 20px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+}
+
+.potentiometer-controls h3 {
+  margin-top: 0;
+  color: #1e40af;
+}
+
+.potentiometer-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 15px 0;
+  font-weight: 600;
+}
+
+.potentiometer-controls input[type="range"] {
+  width: 100%;
+  max-width: 400px;
+  accent-color: #2563eb;
+}
+
+.potentiometer-controls p {
+  color: #334155;
+  margin: 8px 0;
+}

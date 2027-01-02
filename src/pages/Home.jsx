@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import experiments from "../data/experiments";
 import "./Home.css";
 
+console.log("Experiments:", experiments);
+console.log("Total Experiments:", experiments.length);
 function Home() {
   return (
     <div className="home-container">
@@ -27,6 +29,7 @@ function Home() {
           <p>Select an experiment to get started.</p>
         </div>
 
+        <h2>Total Experiments: {experiments.length}</h2>
         <div className="experiment-grid">
           {experiments.map((experiment) => (
             <Link
