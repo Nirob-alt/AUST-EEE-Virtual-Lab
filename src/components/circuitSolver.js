@@ -332,3 +332,189 @@ function solveCircuit(
 }
 
 export default solveCircuit;
+
+
+export function measureResistance(components, wires, redPoint, blackPoint) {
+  if (!redPoint || !blackPoint) {
+    return {
+      success: false,
+      message: "Connect both probes first"
+    };
+  }
+
+  const parent = new Map();
+
+  const find = (x) => {
+    if (!parent.has(x)) parent.set(x, x);
+
+    if (parent.get(x) !== x) {
+      parent.set(x, find(parent.get(x)));
+    }
+
+    return parent.get(x);
+  };
+
+  const union = (a, b) => {
+    const rootA = find(a);
+    const rootB = find(b);
+
+    if (rootA !== rootB) {
+      parent.set(rootA, rootB);
+    }
+  };
+
+  const key = (point) => {
+    if (!point) return null;
+
+    if (point.type === "terminal") {
+      return `terminal-${point.terminal}`;
+    }
+
+    return `hole-${point.row}-${point.col}`;
+  };
+
+  // Connect all wires
+  wires.forEach((wire) => {
+    if (wire.start && wire.end) {
+      union(key(wire.start), key(wire.end));
+    }
+  });
+
+  const red = find(key(redPoint));
+  const black = find(key(blackPoint));
+
+  if (red === black) {
+    return {
+      success: true,
+      resistance: 0
+    };
+  }
+
+  // Get all connected resistors
+  const resistors = components.filter(
+    (item) =>
+      item.type === "resistor" &&
+      item.start &&
+      item.end
+  );
+
+  const edges = resistors.map((resistor) => ({
+    a: find(key(resistor.start)),
+    b: find(key(resistor.end)),
+    resistance: Number(resistor.value) * 1000
+  }));
+
+  if (
+    edges.some(
+      (edge) =>
+        !Number.isFinite(edge.resistance) ||
+        edge.resistance <= 0
+    )
+  ) {
+    return {
+      success: false,
+      message: "Invalid resistor value"
+    };
+  }
+
+  // Use black probe as ground
+  const nodes = [
+    ...new Set([
+      red,
+      ...edges.flatMap((edge) => [edge.a, edge.b])
+    ])
+  ].filter((node) => node !== black);
+
+  const n = nodes.length;
+  const index = new Map(nodes.map((node, i) => [node, i]));
+
+  const matrix = Array.from(
+    { length: n },
+    () => Array(n + 1).fill(0)
+  );
+
+  // Inject 1A from red probe to black probe
+  matrix[index.get(red)][n] = 1;
+
+  // Build conductance matrix
+  edges.forEach((edge) => {
+    const g = 1 / edge.resistance;
+
+    const ia = index.get(edge.a);
+    const ib = index.get(edge.b);
+
+    if (ia !== undefined) {
+      matrix[ia][ia] += g;
+
+      if (ib !== undefined) {
+        matrix[ia][ib] -= g;
+      }
+    }
+
+    if (ib !== undefined) {
+      matrix[ib][ib] += g;
+
+      if (ia !== undefined) {
+        matrix[ib][ia] -= g;
+      }
+    }
+  });
+
+  // Gaussian elimination
+  for (let i = 0; i < n; i++) {
+    let pivot = i;
+
+    for (let j = i + 1; j < n; j++) {
+      if (
+        Math.abs(matrix[j][i]) >
+        Math.abs(matrix[pivot][i])
+      ) {
+        pivot = j;
+      }
+    }
+
+    [matrix[i], matrix[pivot]] = [
+      matrix[pivot],
+      matrix[i]
+    ];
+
+    if (Math.abs(matrix[i][i]) < 1e-12) {
+      return {
+        success: false,
+        message: "Open circuit"
+      };
+    }
+
+    const divisor = matrix[i][i];
+
+    for (let k = i; k <= n; k++) {
+      matrix[i][k] /= divisor;
+    }
+
+    for (let j = 0; j < n; j++) {
+      if (j === i) continue;
+
+      const factor = matrix[j][i];
+
+      for (let k = i; k <= n; k++) {
+        matrix[j][k] -= factor * matrix[i][k];
+      }
+    }
+  }
+
+  // With 1A test current, voltage equals resistance
+  const resistance = matrix[index.get(red)][n];
+
+  if (!Number.isFinite(resistance) || resistance < 0) {
+    return {
+      success: false,
+      message: "Resistance measurement failed"
+    };
+  }
+
+  return {
+    success: true,
+    resistance
+  };
+}
+

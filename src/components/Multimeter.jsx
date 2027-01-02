@@ -1,5 +1,5 @@
 
-import solveCircuit from "./circuitSolver";
+import solveCircuit, { measureResistance } from "./circuitSolver";
 import React, { useState, useEffect } from "react";
 import "./Multimeter.css";
 
@@ -19,7 +19,6 @@ function Multimeter() {
   const [redPoint, setRedPoint] = useState(null);
   const [blackPoint, setBlackPoint] = useState(null);
 
-  // Receive breadboard hole selection
   useEffect(() => {
     const handleHole = (event) => {
       const point = event.detail;
@@ -35,48 +34,30 @@ function Multimeter() {
       }
     };
 
-    window.addEventListener(
-      "breadboard-hole-selected",
-      handleHole
-    );
+    window.addEventListener("breadboard-hole-selected", handleHole);
 
     return () => {
-      window.removeEventListener(
-        "breadboard-hole-selected",
-        handleHole
-      );
+      window.removeEventListener("breadboard-hole-selected", handleHole);
     };
   }, [activeProbe]);
 
-  // Receive circuit updates
   useEffect(() => {
     const updateCircuit = (event) => {
       setCircuit(event.detail);
     };
 
-    window.addEventListener(
-      "circuit-updated",
-      updateCircuit
-    );
+    window.addEventListener("circuit-updated", updateCircuit);
 
     return () => {
-      window.removeEventListener(
-        "circuit-updated",
-        updateCircuit
-      );
+      window.removeEventListener("circuit-updated", updateCircuit);
     };
   }, []);
 
-  // Ammeter connection for DCA
   const ammeterConnection =
     mode === "DCA" && redPoint && blackPoint
-      ? {
-          start: redPoint,
-          end: blackPoint
-        }
+      ? { start: redPoint, end: blackPoint }
       : null;
 
-  // Solve circuit
   const measurement = solveCircuit(
     circuit.components,
     circuit.wires,
@@ -85,7 +66,6 @@ function Multimeter() {
     ammeterConnection
   );
 
-  // Measurement function
   const measure = () => {
     if (!redPoint || !blackPoint) {
       setStatus("Connect both probes first");
@@ -93,29 +73,58 @@ function Multimeter() {
       return;
     }
 
-    if (!measurement.success) {
-      setStatus(
-        measurement.message || "Circuit error"
+    // Resistance measurement
+    if (mode === "OHM") {
+      if (circuit.powerOn) {
+        setStatus("Turn OFF power supply before measuring resistance");
+        setValue("----");
+        return;
+      }
+
+      const result = measureResistance(
+        circuit.components,
+        circuit.wires,
+        redPoint,
+        blackPoint
       );
+
+      if (!result.success) {
+        setStatus(result.message || "Open circuit");
+        setValue("OL");
+        return;
+      }
+
+      const resistance = result.resistance;
+
+      if (resistance >= 1000000) {
+        setValue((resistance / 1000000).toFixed(3) + " MΩ");
+      } else if (resistance >= 1000) {
+        setValue((resistance / 1000).toFixed(3) + " kΩ");
+      } else {
+        setValue(resistance.toFixed(3) + " Ω");
+      }
+
+      setStatus("Resistance measurement successful");
+      return;
+    }
+
+    // DCV and DCA require a valid powered circuit
+    if (!measurement.success) {
+      setStatus(measurement.message || "Circuit error");
       setValue("----");
       return;
     }
 
     // DC Voltage
     if (mode === "DCV") {
-      const redVoltage =
-        measurement.getNodeVoltage(redPoint);
-
-      const blackVoltage =
-        measurement.getNodeVoltage(blackPoint);
+      const redVoltage = measurement.getNodeVoltage(redPoint);
+      const blackVoltage = measurement.getNodeVoltage(blackPoint);
 
       if (
         redVoltage === undefined ||
         blackVoltage === undefined
       ) {
-        setStatus(
-          "Probe point is not connected to the circuit"
-        );
+        setStatus("Probe point is not connected to the circuit");
         setValue("----");
         return;
       }
@@ -137,7 +146,6 @@ function Multimeter() {
 
       const current = measurement.ammeterCurrent;
 
-      // Display in mA when current is below 1 A
       if (Math.abs(current) < 1) {
         setValue((current * 1000).toFixed(3) + " mA");
       } else {
@@ -148,7 +156,6 @@ function Multimeter() {
       return;
     }
 
-    // Other modes not implemented yet
     setStatus("This measurement mode is not available yet");
     setValue("----");
   };
@@ -158,7 +165,6 @@ function Multimeter() {
       <h2>Digital Multimeter</h2>
 
       <div className="meter-body">
-
         <div className="meter-screen">
           <small>{mode}</small>
           <h1>{value}</h1>
@@ -166,7 +172,6 @@ function Multimeter() {
         </div>
 
         <div className="meter-controls">
-
           <label>Select Measurement</label>
 
           <select
@@ -177,30 +182,14 @@ function Multimeter() {
               setStatus("Ready");
             }}
           >
-            <option value="DCV">
-              DC Voltage (V)
-            </option>
-
-            <option value="DCA">
-              DC Current (A)
-            </option>
-
-            <option value="OHM">
-              Resistance (Ω)
-            </option>
-
-            <option value="CONT">
-              Continuity
-            </option>
-
-            <option value="ACV">
-              AC Voltage (V)
-            </option>
+            <option value="DCV">DC Voltage (V)</option>
+            <option value="DCA">DC Current (A)</option>
+            <option value="OHM">Resistance (Ω)</option>
+            <option value="CONT">Continuity</option>
+            <option value="ACV">AC Voltage (V)</option>
           </select>
 
-          <button onClick={measure}>
-            Measure
-          </button>
+          <button onClick={measure}>Measure</button>
 
           <button
             onClick={() => {
@@ -236,12 +225,17 @@ function Multimeter() {
 
           {mode === "DCA" && (
             <p>
-              <strong>DCA:</strong> Disconnect one circuit
-              connection first, then connect the probes
-              across the two open ends.
+              <strong>DCA:</strong> Disconnect one circuit connection
+              first, then connect the probes across the two open ends.
             </p>
           )}
 
+          {mode === "OHM" && (
+            <p>
+              <strong>OHM:</strong> Turn OFF the power supply.
+              Connect the probes to both ends of the resistor.
+            </p>
+          )}
         </div>
 
         <div className="meter-probes">
@@ -253,7 +247,6 @@ function Multimeter() {
             BLACK PROBE (-)
           </div>
         </div>
-
       </div>
     </section>
   );
