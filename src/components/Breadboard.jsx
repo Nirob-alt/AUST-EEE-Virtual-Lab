@@ -40,12 +40,20 @@ function Breadboard() {
   const [voltage, setVoltage] = useState(12);
   const [powerOn, setPowerOn] = useState(false);
 
+  // Live galvanometer readings
+  const [galvanometerReadings, setGalvanometerReadings] = useState([]);
+
   const selectedComponent = components.find(
     item => item.id === selected
   );
 
   const selectedPotentiometer =
     selectedComponent?.type === "potentiometer"
+      ? selectedComponent
+      : null;
+
+  const selectedGalvanometer =
+    selectedComponent?.type === "galvanometer"
       ? selectedComponent
       : null;
 
@@ -126,6 +134,7 @@ function Breadboard() {
     return connections;
   };
 
+  // Update circuit
   useEffect(() => {
     window.dispatchEvent(
       new CustomEvent("circuit-updated", {
@@ -138,6 +147,25 @@ function Breadboard() {
       })
     );
   }, [components, wires, voltage, powerOn]);
+
+  // Receive galvanometer readings
+  useEffect(() => {
+    const handleGalvanometerUpdate = (event) => {
+      setGalvanometerReadings(event.detail?.readings || []);
+    };
+
+    window.addEventListener(
+      "galvanometer-updated",
+      handleGalvanometerUpdate
+    );
+
+    return () => {
+      window.removeEventListener(
+        "galvanometer-updated",
+        handleGalvanometerUpdate
+      );
+    };
+  }, []);
 
   // Add resistor
   const addResistor = () => {
@@ -171,6 +199,27 @@ function Breadboard() {
         totalResistance: 10,
         position: 50,
         pins: []
+      }
+    ]);
+
+    setSelected(id);
+    setMode("component");
+    setWireStart(null);
+  };
+
+  // Add galvanometer
+  const addGalvanometer = () => {
+    const id = Date.now();
+
+    setComponents(prev => [
+      ...prev,
+      {
+        id,
+        type: "galvanometer",
+        resistance: 100,
+        fullScaleCurrent: 0.001,
+        start: null,
+        end: null
       }
     ]);
 
@@ -237,6 +286,7 @@ function Breadboard() {
 
     const newGroup = getElectricalGroup(row, col);
 
+    // Resistor terminals
     if (selectedComponent.type === "resistor") {
       setComponents(prev =>
         prev.map(item => {
@@ -267,6 +317,38 @@ function Breadboard() {
       return;
     }
 
+    // Galvanometer terminals
+    if (selectedComponent.type === "galvanometer") {
+      setComponents(prev =>
+        prev.map(item => {
+          if (item.id !== selected) return item;
+
+          if (!item.start) {
+            return { ...item, start: hole };
+          }
+
+          if (!item.end) {
+            const firstGroup = getElectricalGroup(
+              item.start.row,
+              item.start.col
+            );
+
+            if (firstGroup === newGroup) {
+              alert("Choose a different electrical group!");
+              return item;
+            }
+
+            return { ...item, end: hole };
+          }
+
+          return item;
+        })
+      );
+
+      return;
+    }
+
+    // Potentiometer pins
     if (selectedComponent.type === "potentiometer") {
       setComponents(prev =>
         prev.map(item => {
@@ -471,6 +553,10 @@ function Breadboard() {
           + Add Potentiometer
         </button>
 
+        <button onClick={addGalvanometer}>
+          + Add Galvanometer
+        </button>
+
         <button onClick={addWire}>
           + Add Wire
         </button>
@@ -536,6 +622,64 @@ function Breadboard() {
         </div>
       )}
 
+      {/* Galvanometer settings */}
+
+      {selectedGalvanometer && (() => {
+        const reading = galvanometerReadings.find(
+          r => r.id === selectedGalvanometer.id
+        );
+
+        return (
+          <div className="potentiometer-controls">
+            <h3>Galvanometer Settings</h3>
+
+            <p>
+              Coil Resistance: {selectedGalvanometer.resistance} Ω
+            </p>
+
+            <p>
+              Full Scale Current:{" "}
+              {(selectedGalvanometer.fullScaleCurrent * 1000).toFixed(2)} mA
+            </p>
+
+            <p>
+              Current Reading:{" "}
+              {reading
+                ? `${reading.currentMilliAmp.toFixed(3)} mA`
+                : "0.000 mA"}
+            </p>
+
+            <p>
+              Deflection:{" "}
+              {reading
+                ? `${reading.deflectionAngle.toFixed(1)}°`
+                : "0.0°"}
+            </p>
+
+            <p style={{
+              color: reading?.overRange ? "#dc2626" : "#16a34a",
+              fontWeight: "bold"
+            }}>
+              {reading?.overRange ? "OVERLOAD!" : "NORMAL"}
+            </p>
+
+            <p>
+              Terminal 1:{" "}
+              {selectedGalvanometer.start
+                ? `Row ${selectedGalvanometer.start.row}, Column ${selectedGalvanometer.start.col}`
+                : "Not connected"}
+            </p>
+
+            <p>
+              Terminal 2:{" "}
+              {selectedGalvanometer.end
+                ? `Row ${selectedGalvanometer.end.row}, Column ${selectedGalvanometer.end.col}`
+                : "Not connected"}
+            </p>
+          </div>
+        );
+      })()}
+
       {/* Status */}
 
       <p className="breadboard-status">
@@ -545,9 +689,15 @@ function Breadboard() {
             : "Select the first connection point."
           : selectedPotentiometer
             ? `Select ${3 - selectedPotentiometer.pins.length} more holes for Potentiometer pins.`
-            : selectedComponent?.type === "resistor"
-              ? "Select two different holes for resistor legs."
-              : "Select a component or add a new one."}
+            : selectedGalvanometer
+              ? !selectedGalvanometer.start
+                ? "Select the first Galvanometer terminal."
+                : !selectedGalvanometer.end
+                  ? "Select the second Galvanometer terminal."
+                  : "Galvanometer terminals selected."
+              : selectedComponent?.type === "resistor"
+                ? "Select two different holes for resistor legs."
+                : "Select a component or add a new one."}
       </p>
 
       {/* Breadboard */}
@@ -876,59 +1026,223 @@ function Breadboard() {
                   POT
                 </text>
 
-                
-{[p1, p2, p3].map((pin, index) => {
-  const selectedPin = item.pins[index];
+                {[p1, p2, p3].map((pin, index) => {
+                  const selectedPin = item.pins[index];
 
-  return (
-    <g
-      key={index}
-      style={{ cursor: "crosshair" }}
-      onClick={(e) => {
-        e.stopPropagation();
+                  return (
+                    <g
+                      key={index}
+                      style={{ cursor: "crosshair" }}
+                      onClick={(e) => {
+                        e.stopPropagation();
 
-        window.dispatchEvent(
-          new CustomEvent("breadboard-hole-selected", {
-            detail: {
-              row: selectedPin.row,
-              col: selectedPin.col
-            }
-          })
-        );
-      }}
-    >
-      <circle
-        cx={pin.x}
-        cy={pin.y}
-        r="13"
-        fill="transparent"
-      />
+                        window.dispatchEvent(
+                          new CustomEvent("breadboard-hole-selected", {
+                            detail: {
+                              row: selectedPin.row,
+                              col: selectedPin.col
+                            }
+                          })
+                        );
+                      }}
+                    >
+                      <circle
+                        cx={pin.x}
+                        cy={pin.y}
+                        r="13"
+                        fill="transparent"
+                      />
 
-      <circle
-        cx={pin.x}
-        cy={pin.y}
-        r="8"
-        fill={index === 1 ? "#16a34a" : "#2563eb"}
-        stroke="white"
-        strokeWidth="2"
-        pointerEvents="none"
-      />
+                      <circle
+                        cx={pin.x}
+                        cy={pin.y}
+                        r="8"
+                        fill={index === 1 ? "#16a34a" : "#2563eb"}
+                        stroke="white"
+                        strokeWidth="2"
+                        pointerEvents="none"
+                      />
 
-      <text
-        x={pin.x}
-        y={pin.y - 13}
-        fill="#111"
-        fontSize="11"
-        textAnchor="middle"
-        fontWeight="bold"
-        pointerEvents="none"
-      >
-        {index + 1}
-      </text>
-    </g>
-  );
-})}
+                      <text
+                        x={pin.x}
+                        y={pin.y - 13}
+                        fill="#111"
+                        fontSize="11"
+                        textAnchor="middle"
+                        fontWeight="bold"
+                        pointerEvents="none"
+                      >
+                        {index + 1}
+                      </text>
+                    </g>
+                  );
+                })}
+              </g>
+            );
+          })}
 
+          {/* Galvanometers with live needle */}
+
+          {components.map(item => {
+            if (
+              item.type !== "galvanometer" ||
+              !item.start ||
+              !item.end
+            ) return null;
+
+            const a = getPosition(item.start);
+            const b = getPosition(item.end);
+
+            const centerX = (a.x + b.x) / 2;
+            const centerY = (a.y + b.y) / 2;
+
+            const reading = galvanometerReadings.find(
+              r => r.id === item.id
+            );
+
+            const angle = reading?.deflectionAngle ?? 0;
+            const radians = (angle - 90) * Math.PI / 180;
+
+            const needleLength = 20;
+
+            const needleX =
+              centerX + Math.cos(radians) * needleLength;
+
+            const needleY =
+              centerY + 8 + Math.sin(radians) * needleLength;
+
+            return (
+              <g
+                key={item.id}
+                onClick={() => setSelected(item.id)}
+                style={{ cursor: "pointer" }}
+              >
+                <line
+                  x1={a.x}
+                  y1={a.y}
+                  x2={centerX - 28}
+                  y2={centerY}
+                  stroke="#64748b"
+                  strokeWidth="5"
+                />
+
+                <line
+                  x1={centerX + 28}
+                  y1={centerY}
+                  x2={b.x}
+                  y2={b.y}
+                  stroke="#64748b"
+                  strokeWidth="5"
+                />
+
+                <circle
+                  cx={centerX}
+                  cy={centerY}
+                  r="29"
+                  fill="#f8fafc"
+                  stroke={selected === item.id ? "#eab308" : "#334155"}
+                  strokeWidth="4"
+                />
+
+                <path
+                  d={`M ${centerX - 18} ${centerY + 12} A 22 22 0 0 1 ${centerX + 18} ${centerY + 12}`}
+                  fill="none"
+                  stroke="#334155"
+                  strokeWidth="2"
+                />
+
+                {/* Scale markings */}
+
+                {[-90, -45, 0, 45, 90].map(degree => {
+                  const tickRadians = (degree - 90) * Math.PI / 180;
+
+                  const x1 = centerX + Math.cos(tickRadians) * 19;
+                  const y1 = centerY + 8 + Math.sin(tickRadians) * 19;
+
+                  const x2 = centerX + Math.cos(tickRadians) * 24;
+                  const y2 = centerY + 8 + Math.sin(tickRadians) * 24;
+
+                  return (
+                    <line
+                      key={degree}
+                      x1={x1}
+                      y1={y1}
+                      x2={x2}
+                      y2={y2}
+                      stroke="#334155"
+                      strokeWidth="1.5"
+                    />
+                  );
+                })}
+
+                {/* Needle */}
+
+                <line
+                  x1={centerX}
+                  y1={centerY + 8}
+                  x2={needleX}
+                  y2={needleY}
+                  stroke={reading?.overRange ? "#dc2626" : "#dc2626"}
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                  style={{
+                    transition: "all 0.2s ease"
+                  }}
+                />
+
+                <circle
+                  cx={centerX}
+                  cy={centerY + 8}
+                  r="4"
+                  fill="#dc2626"
+                />
+
+                <text
+                  x={centerX}
+                  y={centerY + 43}
+                  textAnchor="middle"
+                  fontSize="11"
+                  fill="#111"
+                  fontWeight="bold"
+                >
+                  G
+                </text>
+
+                <text
+                  x={centerX}
+                  y={centerY - 36}
+                  textAnchor="middle"
+                  fontSize="10"
+                  fill="#111"
+                >
+                  Galvanometer
+                </text>
+
+                <text
+                  x={centerX}
+                  y={centerY + 57}
+                  textAnchor="middle"
+                  fontSize="10"
+                  fill={reading?.overRange ? "#dc2626" : "#166534"}
+                  fontWeight="bold"
+                >
+                  {reading
+                    ? `${reading.currentMilliAmp.toFixed(2)} mA`
+                    : "0.00 mA"}
+                </text>
+
+                {reading?.overRange && (
+                  <text
+                    x={centerX}
+                    y={centerY + 69}
+                    textAnchor="middle"
+                    fontSize="10"
+                    fill="#dc2626"
+                    fontWeight="bold"
+                  >
+                    OVERLOAD
+                  </text>
+                )}
               </g>
             );
           })}
@@ -973,6 +1287,7 @@ function Breadboard() {
           <li>The red rail is positive and the black rail is negative.</li>
           <li>Add a resistor and select two different electrical groups.</li>
           <li>Add a potentiometer and select three different electrical groups.</li>
+          <li>Add a galvanometer and select two different electrical groups.</li>
           <li>Select Add Wire, then select two connection points.</li>
           <li>Turn ON the power supply to energize the circuit.</li>
         </ol>

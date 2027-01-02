@@ -35,13 +35,11 @@ function createElectricalEdges(components, find, key) {
         return;
       }
 
-      // Pin 1 -> Pin 2
       const resistance12 = Math.max(
         0.01,
         totalResistance * position / 100
       );
 
-      // Pin 2 -> Pin 3
       const resistance23 = Math.max(
         0.01,
         totalResistance * (100 - position) / 100
@@ -63,9 +61,62 @@ function createElectricalEdges(components, find, key) {
         resistance: resistance23
       });
     }
+
+    // Galvanometer
+    if (
+      item.type === "galvanometer" &&
+      item.start &&
+      item.end
+    ) {
+      edges.push({
+        id: item.id,
+        type: "galvanometer",
+        a: find(key(item.start)),
+        b: find(key(item.end)),
+        resistance: Number(item.resistance),
+        fullScaleCurrent: Number(item.fullScaleCurrent)
+      });
+    }
   });
 
   return edges;
+}
+
+
+// Calculate galvanometer needle deflection
+function calculateGalvanometerReadings(results, components) {
+  return results
+    .filter(item => item.type === "galvanometer")
+    .map(item => {
+      const component = components.find(
+        c => c.id === item.id
+      );
+
+      const fullScaleCurrent = Number(
+        component?.fullScaleCurrent ?? 0.001
+      );
+
+      const current = item.current;
+
+      const ratio = current / fullScaleCurrent;
+
+      const deflectionRatio = Math.max(
+        -1,
+        Math.min(1, ratio)
+      );
+
+      const deflectionAngle = deflectionRatio * 90;
+
+      return {
+        id: item.id,
+        current,
+        currentMilliAmp: current * 1000,
+        fullScaleCurrent,
+        deflectionRatio,
+        deflectionAngle,
+        overRange: Math.abs(ratio) > 1
+      };
+    });
 }
 
 
@@ -130,7 +181,7 @@ function solveCircuit(
   const positive = find("terminal-positive");
   const negative = find("terminal-negative");
 
-  // Resistor + Potentiometer edges
+  // Resistor + Potentiometer + Galvanometer edges
   const edges = createElectricalEdges(
     components,
     find,
@@ -146,13 +197,28 @@ function solveCircuit(
   ) {
     return {
       success: false,
-      message: "Invalid resistor value"
+      message: "Invalid component resistance"
+    };
+  }
+
+  // Validate galvanometer full-scale current
+  if (
+    edges.some(
+      edge =>
+        edge.type === "galvanometer" &&
+        (
+          !Number.isFinite(edge.fullScaleCurrent) ||
+          edge.fullScaleCurrent <= 0
+        )
+    )
+  ) {
+    return {
+      success: false,
+      message: "Invalid galvanometer full-scale current"
     };
   }
 
   // Ammeter branch
-  let ammeterEdge = null;
-
   if (ammeterConnection) {
     const { start, end } = ammeterConnection;
 
@@ -183,15 +249,13 @@ function solveCircuit(
       };
     }
 
-    ammeterEdge = {
+    edges.push({
       id: "__ammeter__",
       type: "ammeter",
       a: meterStart,
       b: meterEnd,
       resistance: AMMETER_RESISTANCE
-    };
-
-    edges.push(ammeterEdge);
+    });
   }
 
   const fixedVoltage = (node) => {
@@ -212,16 +276,47 @@ function solveCircuit(
   nodeVoltage.set(positive, Number(voltage));
   nodeVoltage.set(negative, 0);
 
+  // Get voltage at a point
+  const getNodeVoltage = (point) => {
+    if (!point) return undefined;
+
+    return nodeVoltage.get(find(key(point)));
+  };
+
+  // Calculate results
+  const calculateResults = () => {
+    return edges.map((edge) => {
+      const va = nodeVoltage.get(edge.a);
+      const vb = nodeVoltage.get(edge.b);
+
+      const current = (va - vb) / edge.resistance;
+
+      return {
+        id: edge.id,
+        type: edge.type,
+        voltage: va - vb,
+        current,
+        resistance: edge.resistance
+      };
+    });
+  };
+
+  // No unknown nodes
   if (nodes.length === 0) {
-    const getNodeVoltage = (point) => {
-      if (!point) return undefined;
-      return nodeVoltage.get(find(key(point)));
-    };
+    const results = calculateResults();
+
+    const ammeterResult = results.find(
+      item => item.id === "__ammeter__"
+    );
 
     return {
       success: true,
-      results: [],
-      ammeterCurrent: undefined,
+      results,
+      ammeterCurrent: ammeterResult
+        ? ammeterResult.current
+        : undefined,
+      galvanometerReadings:
+        calculateGalvanometerReadings(results, components),
       nodeVoltage,
       getNodeVoltage
     };
@@ -310,38 +405,30 @@ function solveCircuit(
     }
   }
 
+  // Save node voltages
   nodes.forEach((node, i) => {
     nodeVoltage.set(node, matrix[i][n]);
   });
 
-  const getNodeVoltage = (point) => {
-    if (!point) return undefined;
-    return nodeVoltage.get(find(key(point)));
-  };
-
-  const results = edges.map((edge) => {
-    const va = nodeVoltage.get(edge.a);
-    const vb = nodeVoltage.get(edge.b);
-
-    return {
-      id: edge.id,
-      type: edge.type,
-      voltage: va - vb,
-      current: (va - vb) / edge.resistance,
-      resistance: edge.resistance
-    };
-  });
+  const results = calculateResults();
 
   const ammeterResult = results.find(
     item => item.id === "__ammeter__"
   );
 
+  const galvanometerReadings =
+    calculateGalvanometerReadings(results, components);
+
   return {
     success: true,
     results,
+
     ammeterCurrent: ammeterResult
       ? ammeterResult.current
       : undefined,
+
+    galvanometerReadings,
+
     nodeVoltage,
     getNodeVoltage
   };
@@ -413,7 +500,7 @@ export function measureResistance(
     };
   }
 
-  // Get all resistor and potentiometer paths
+  // Resistor + Potentiometer + Galvanometer paths
   const edges = createElectricalEdges(
     components,
     find,
@@ -465,7 +552,6 @@ export function measureResistance(
     });
   }
 
-  // Black probe is unreachable
   if (!reachable.has(black)) {
     return {
       success: false,
@@ -473,7 +559,7 @@ export function measureResistance(
     };
   }
 
-  // Keep only the connected network
+  // Keep only connected network
   const activeEdges = edges.filter(
     edge =>
       reachable.has(edge.a) &&

@@ -19,6 +19,7 @@ function Multimeter() {
   const [redPoint, setRedPoint] = useState(null);
   const [blackPoint, setBlackPoint] = useState(null);
 
+  // Listen for breadboard hole selection
   useEffect(() => {
     const handleHole = (event) => {
       const point = event.detail;
@@ -41,6 +42,7 @@ function Multimeter() {
     };
   }, [activeProbe]);
 
+  // Receive circuit updates
   useEffect(() => {
     const updateCircuit = (event) => {
       setCircuit(event.detail);
@@ -58,6 +60,7 @@ function Multimeter() {
       ? { start: redPoint, end: blackPoint }
       : null;
 
+  // Main circuit measurement
   const measurement = solveCircuit(
     circuit.components,
     circuit.wires,
@@ -65,6 +68,27 @@ function Multimeter() {
     circuit.powerOn,
     ammeterConnection
   );
+
+  // Send galvanometer readings to Breadboard
+  useEffect(() => {
+    const result = solveCircuit(
+      circuit.components,
+      circuit.wires,
+      circuit.voltage,
+      circuit.powerOn
+    );
+
+    window.dispatchEvent(
+      new CustomEvent("galvanometer-updated", {
+        detail: {
+          success: result.success,
+          readings: result.success
+            ? result.galvanometerReadings || []
+            : []
+        }
+      })
+    );
+  }, [circuit]);
 
   const measure = () => {
     if (!redPoint || !blackPoint) {
