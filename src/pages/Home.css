@@ -1,0 +1,141 @@
+
+.home-container {
+  min-height: 100vh;
+  background: #f4f7fb;
+  color: #172033;
+}
+
+.home-header {
+  padding: 22px 7%;
+  background: #101c35;
+  color: white;
+}
+
+.home-logo {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.home-header p {
+  color: #b8c6dc;
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+.home-hero {
+  padding: 65px 7%;
+  background: linear-gradient(120deg, #10294d, #1765a5);
+  color: white;
+}
+
+.hero-tag {
+  color: #80d4ff;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.home-hero h1 {
+  font-size: clamp(30px, 5vw, 48px);
+  max-width: 750px;
+  margin: 15px 0;
+}
+
+.home-hero p {
+  color: #d4e5f7;
+  max-width: 600px;
+  line-height: 1.7;
+}
+
+.experiments-section {
+  padding: 45px 7%;
+}
+
+.section-heading {
+  margin-bottom: 25px;
+}
+
+.section-heading h2 {
+  font-size: 28px;
+}
+
+.section-heading p {
+  color: #718096;
+  margin-top: 7px;
+}
+
+.experiment-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 22px;
+}
+
+.experiment-card {
+  text-decoration: none;
+  color: inherit;
+  background: white;
+  padding: 25px;
+  border-radius: 12px;
+  border: 1px solid #e1e8f0;
+  transition: 0.25s;
+  display: flex;
+  flex-direction: column;
+  min-height: 210px;
+}
+
+.experiment-card:hover {
+  transform: translateY(-5px);
+  border-color: #2677bd;
+  box-shadow: 0 10px 25px rgba(20, 60, 100, 0.09);
+}
+
+.experiment-number {
+  color: #1976c9;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.experiment-card h3 {
+  font-size: 18px;
+  margin: 18px 0 10px;
+  line-height: 1.5;
+}
+
+.experiment-card p {
+  color: #718096;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.experiment-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: auto;
+  padding-top: 20px;
+  color: #1976c9;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.card-arrow {
+  font-size: 22px;
+}
+
+.home-footer {
+  text-align: center;
+  padding: 25px;
+  color: #718096;
+  font-size: 13px;
+}
+
+@media (max-width: 600px) {
+  .home-hero {
+    padding: 45px 6%;
+  }
+
+  .experiments-section {
+    padding: 35px 6%;
+  }
+}
